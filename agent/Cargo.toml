@@ -1,0 +1,11 @@
+[package]
+name = "macfan-agent"
+version = "0.5.0"
+edition = "2024"
+
+[dependencies]
+macfan = { git = "https://github.com/raminsharifi/MacFanControl", rev = "58e42e4f180a3fb4da63c2f40362041210bc5fff", default-features = false }
+
+[profile.release]
+lto = true
+strip = true
