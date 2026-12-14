@@ -12,7 +12,8 @@
 //!   curve <spec>        e.g. `curve 40:30,60:60,90:100` — all fans follow the curve
 //!   curve off           stop following the curve, all fans back to auto
 //!   source <cpu|gpu|top5|average|hottest>   temperature input for the curve
-//!   quit
+//!   keep                exit, leaving fan settings in place
+//!   quit                exit, restoring automatic control
 
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -198,6 +199,14 @@ fn run(cmd_path: &str, out_path: &str) -> Result<(), Box<dyn std::error::Error>>
                             if let Some(t) = source_value(&temps, &source) {
                                 smoother.update(t, Duration::ZERO);
                             }
+                        }
+                        ["keep"] => {
+                            // Exit leaving fans exactly as they are (manual speeds stay pinned).
+                            if let Some(c) = &controller {
+                                c.send(Cmd::QuitKeep);
+                            }
+                            drop(controller);
+                            return Ok(());
                         }
                         ["quit"] => {
                             if let Some(c) = &controller {

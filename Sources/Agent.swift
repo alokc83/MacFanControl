@@ -43,6 +43,9 @@ final class Agent {
     private(set) var elevating = false
     var lastError: String?
     private(set) var rpmHistory: [[Double]] = []
+    private(set) var sensorHistory: [String: [Double]] = [:]
+
+    static let shared = Agent()
 
     private var dir: URL?
     private var cmdHandle: FileHandle?
@@ -137,10 +140,11 @@ final class Agent {
         startReadOnly()
     }
 
-    func stop() {
+    /// Stops the agent. `keep: true` leaves fan settings in place instead of restoring auto.
+    func stop(keep: Bool = false) {
         stopping = true
         defer { stopping = false }
-        send("quit")
+        send(keep ? "keep" : "quit")
         outHandle?.readabilityHandler = nil
         try? cmdHandle?.close()
         try? outHandle?.close()
@@ -237,6 +241,10 @@ final class Agent {
             }
             if s.root { lastError = nil }
             if rpmHistory.count != s.fans.count { rpmHistory = Array(repeating: [], count: s.fans.count) }
+            for sensor in s.top {
+                sensorHistory[sensor.key, default: []].append(sensor.t)
+                if sensorHistory[sensor.key]!.count > 120 { sensorHistory[sensor.key]!.removeFirst() }
+            }
             for (i, f) in s.fans.enumerated() {
                 rpmHistory[i].append(f.actual)
                 if rpmHistory[i].count > 240 { rpmHistory[i].removeFirst() }
