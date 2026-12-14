@@ -2,12 +2,12 @@ import SwiftUI
 import Charts
 
 @main
-struct MacFanApp: App {
+struct MacFanControlApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @State private var agent = Agent()
 
     var body: some Scene {
-        Window("MFC", id: "main") {
+        Window("MacFanControl", id: "main") {
             ContentView()
                 .environment(agent)
                 .onAppear { AppDelegate.agent = agent; if !agent.connected { agent.startReadOnly() } }
@@ -49,7 +49,7 @@ struct MenuContent: View {
             for (i, f) in agent.state.fans.enumerated() { agent.setManual("\(i)", rpm: f.max) }
         }.disabled(!agent.state.root)
         Divider()
-        Button("Open MFC…") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
+        Button("Open MacFanControl…") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
         Button("Quit (restore auto)") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }
@@ -76,7 +76,7 @@ struct ContentView: View {
                 }
                 ThermalsCard()
                 CurveEditor()
-                Text("Fans return to automatic control when MFC quits.")
+                Text("Fans return to automatic control when MacFanControl quits.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .padding(20)
@@ -87,7 +87,7 @@ struct ContentView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("MFC").font(.largeTitle.bold())
+                Text("MacFanControl").font(.largeTitle.bold())
                 Text(agent.state.model.isEmpty ? "Connecting…" : agent.state.model)
                     .foregroundStyle(.secondary)
             }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds MFC.app: Rust agent (macfan library) + SwiftUI front end.
+# Builds MacFanControl.app: Rust agent (macfan library) + SwiftUI front end.
 #
 #   ./build.sh                  ad-hoc signed build for local use
 #   SIGN_ID="Developer ID Application: …" ./build.sh
@@ -9,8 +9,8 @@ cd "$(dirname "$0")"
 VERSION="${VERSION:-0.5.0}"
 BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 SIGN_ID="${SIGN_ID:--}"
-BUNDLE_ID="${BUNDLE_ID:-com.mtaden.MFC}"
-APP=build/MFC.app
+BUNDLE_ID="${BUNDLE_ID:-com.mtaden.MacFanControl}"
+APP=build/MacFanControl.app
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -20,16 +20,16 @@ cp agent/target/release/macfan-agent "$APP/Contents/MacOS/"
 
 swiftc -O -parse-as-library -target arm64-apple-macos14.0 \
   -framework SwiftUI -framework Charts -framework ServiceManagement \
-  Sources/*.swift -o "$APP/Contents/MacOS/MFC"
+  Sources/*.swift -o "$APP/Contents/MacOS/MacFanControl"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>MFC</string>
-  <key>CFBundleDisplayName</key><string>MFC</string>
+  <key>CFBundleName</key><string>MacFanControl</string>
+  <key>CFBundleDisplayName</key><string>MacFanControl</string>
   <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
-  <key>CFBundleExecutable</key><string>MFC</string>
+  <key>CFBundleExecutable</key><string>MacFanControl</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
   <key>CFBundleVersion</key><string>${BUILD}</string>

@@ -1,6 +1,6 @@
-# MFC — Mac Fan Control
+# MacFanControl (MFC)
 
-A native macOS app for watching and controlling your Mac's fans. MFC is a SwiftUI
+MacFanControl is a native macOS app for watching and controlling your Mac's fans. It is a SwiftUI
 front end for [macfan](https://github.com/raminsharifi/MacFanControl) by Ramin Sharifi,
 which talks to the SMC directly through IOKit.
 
@@ -8,7 +8,7 @@ which talks to the SMC directly through IOKit.
 - Temperatures: average, hottest sensor, smoothed hotspot
 - Manual fan speed, or a temperature-response fan curve
 - Menu bar item with current RPM and quick actions
-- Fans return to automatic control when MFC quits — or crashes
+- Fans return to automatic control when MacFanControl quits — or crashes
 
 Apple Silicon, macOS 14 or later.
 
@@ -28,18 +28,18 @@ EOF on its command pipe and restores automatic fan control before exiting.
 Needs Rust (`cargo`) and the Xcode command line tools.
 
 ```sh
-./build.sh            # ad-hoc signed build/MFC.app
-open build/MFC.app
+./build.sh            # ad-hoc signed build/MacFanControl.app
+open build/MacFanControl.app
 ```
 
 Notarized release (Developer ID required):
 
 ```sh
-xcrun notarytool store-credentials MFC --apple-id <you@example.com> --team-id <TEAMID>
+xcrun notarytool store-credentials MacFanControl --apple-id <you@example.com> --team-id <TEAMID>
 SIGN_ID="Developer ID Application: <Name> (<TEAMID>)" ./release.sh
 ```
 
 ## Disclaimer
 
-MFC overrides macOS thermal management. Running fans below what the system wants under
+MacFanControl overrides macOS thermal management. Running fans below what the system wants under
 load means more heat. Use at your own risk — see [LICENSE](LICENSE).

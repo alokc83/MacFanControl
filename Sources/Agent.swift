@@ -82,7 +82,7 @@ final class Agent {
         let shell = [agentURL.path, "--cmd", cmd.path, "--out", out.path]
             .map(Self.shellQuote).joined(separator: " ") + " >/dev/null 2>&1 &"
         let script = "do shell script \"\(Self.appleScriptEscape(shell))\" with administrator privileges"
-            + " with prompt \"MFC needs administrator access to change fan speeds.\""
+            + " with prompt \"MacFanControl needs administrator access to change fan speeds.\""
         let osa = Process()
         osa.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         osa.arguments = ["-e", script]
