@@ -143,6 +143,14 @@ struct FanCard: View {
 
     private var which: String { linked ? "all" : "\(index)" }
 
+    private func apply(_ rpm: Double) {
+        if linked {
+            agent.setManualLinked(fraction: (rpm - fan.min) / Swift.max(1, fan.max - fan.min))
+        } else {
+            agent.setManual("\(index)", rpm: rpm)
+        }
+    }
+
     var body: some View {
         Card {
             HStack {
@@ -178,7 +186,7 @@ struct FanCard: View {
                 set: { new in
                     switch new {
                     case "auto": agent.curveOff(); agent.setAuto(which)
-                    case "manual": agent.setManual(which, rpm: max(fan.actual, fan.min))
+                    case "manual": apply(max(fan.actual, fan.min))
                     default: break
                     }
                 })) {
@@ -194,15 +202,15 @@ struct FanCard: View {
                 HStack {
                     Slider(value: $slider, in: fan.min...max(fan.max, fan.min + 1), step: 50) { e in
                         editing = e
-                        if !e { agent.setManual(which, rpm: slider) }
+                        if !e { apply(slider) }
                     }
                     Text("\(Int(slider))").monospacedDigit().frame(width: 50, alignment: .trailing)
                 }
                 HStack {
-                    Button("Min") { slider = fan.min; agent.setManual(which, rpm: fan.min) }
-                    Button("−500") { slider = max(fan.min, slider - 500); agent.setManual(which, rpm: slider) }
-                    Button("+500") { slider = min(fan.max, slider + 500); agent.setManual(which, rpm: slider) }
-                    Button("Max") { slider = fan.max; agent.setManual(which, rpm: fan.max) }
+                    Button("Min") { slider = fan.min; apply(fan.min) }
+                    Button("−500") { slider = max(fan.min, slider - 500); apply(slider) }
+                    Button("+500") { slider = min(fan.max, slider + 500); apply(slider) }
+                    Button("Max") { slider = fan.max; apply(fan.max) }
                 }
                 .controlSize(.small)
             }
@@ -238,7 +246,7 @@ struct ThermalsCard: View {
             HStack(spacing: 24) {
                 stat("Average", agent.state.avg)
                 stat("Hottest", agent.state.hottest, sub: agent.state.hottestKey)
-                stat("Smoothed hotspot", agent.state.smoothed)
+                stat("Curve input", agent.state.smoothed)
                 VStack(alignment: .leading) {
                     Text("\(agent.state.sensors)").font(.title2.bold()).monospacedDigit()
                     Text("sensors").font(.caption).foregroundStyle(.secondary)
@@ -272,8 +280,15 @@ struct CurveEditor: View {
                 Spacer()
                 Button("Reset") { points = Self.defaults; save() }.controlSize(.small)
             }
-            Text("Fan speed (% of each fan's min–max range) by smoothed hotspot temperature.")
+            Text("Fan speed (% of each fan's min–max range) by smoothed temperature of the chosen input.")
                 .font(.caption).foregroundStyle(.secondary)
+            Picker("Follow", selection: Binding(get: { agent.state.source }, set: { agent.source = $0 })) {
+                ForEach(CurveEditor.sourceNames, id: \.0) { key, label in
+                    let v = agent.state.sources[key].map { String(format: " — %.0f°C", $0) } ?? " — n/a"
+                    Text(label + v).tag(key)
+                }
+            }
+            .help("Following one hottest sensor makes fans jumpy; CPU or GPU averages track real load.")
 
             Chart {
                 ForEach(points.sorted { $0.temp < $1.temp }) { p in
@@ -327,6 +342,10 @@ struct CurveEditor: View {
     }
 
     private func save() { stored = (try? JSONEncoder().encode(points)) ?? Data() }
+
+    static let sourceNames = [("cpu", "CPU cores (average)"), ("gpu", "GPU (average)"),
+                              ("top5", "Hottest 5 sensors (average)"), ("average", "All sensors (average)"),
+                              ("hottest", "Single hottest sensor")]
 
     static let defaults = [CurvePoint(temp: 40, pct: 30), CurvePoint(temp: 60, pct: 60), CurvePoint(temp: 90, pct: 100)]
 }

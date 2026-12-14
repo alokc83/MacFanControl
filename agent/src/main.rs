@@ -11,6 +11,7 @@
 //!   auto <index|all>
 //!   curve <spec>        e.g. `curve 40:30,60:60,90:100` — all fans follow the curve
 //!   curve off           stop following the curve, all fans back to auto
+//!   source <cpu|gpu|top5|average|hottest>   temperature input for the curve
 //!   quit
 
 use std::fs::{File, OpenOptions};
@@ -71,6 +72,35 @@ fn want_str(w: Want) -> &'static str {
         Want::Auto => "auto",
         Want::Manual(_) => "manual",
         Want::Curve => "curve",
+    }
+}
+
+/// Temperature inputs a fan curve can follow.
+const SOURCES: [&str; 5] = ["cpu", "gpu", "top5", "average", "hottest"];
+
+fn mean(v: &[f32]) -> Option<f32> {
+    if v.is_empty() { None } else { Some(v.iter().sum::<f32>() / v.len() as f32) }
+}
+
+fn source_value(temps: &temps::Temps, src: &str) -> Option<f32> {
+    let by_prefix = |prefixes: &[&str]| -> Vec<f32> {
+        temps.temps.iter()
+            .filter(|(k, _)| prefixes.iter().any(|p| k.starts_with(p)))
+            .map(|(_, &t)| t)
+            .collect()
+    };
+    match src {
+        // Apple Silicon CPU cores are Tp**/Te**; Intel CPU sensors are TC**.
+        "cpu" => mean(&by_prefix(&["Tp", "Te", "TC"])),
+        "gpu" => mean(&by_prefix(&["Tg", "TG"])),
+        "average" => mean(&temps.temps.values().copied().collect::<Vec<_>>()),
+        "hottest" => temps.hottest().map(|(_, &t)| t),
+        _ => {
+            let mut v: Vec<f32> = temps.temps.values().copied().collect();
+            v.sort_by(|a, b| b.total_cmp(a));
+            v.truncate(5);
+            mean(&v)
+        }
     }
 }
 
@@ -146,7 +176,8 @@ fn run(cmd_path: &str, out_path: &str) -> Result<(), Box<dyn std::error::Error>>
     let mut smoother = Smoother::default();
     let mut last = Instant::now();
     let mut msg = String::new();
-    smoother.update(temps.hottest().map(|(_, &t)| t).unwrap_or(f32::NAN), Duration::ZERO);
+    let mut source = if source_value(&temps, "cpu").is_some() { "cpu" } else { "top5" }.to_string();
+    smoother.update(source_value(&temps, &source).unwrap_or(f32::NAN), Duration::ZERO);
 
     loop {
         // Drain commands until the next 1 s tick.
@@ -161,6 +192,13 @@ fn run(cmd_path: &str, out_path: &str) -> Result<(), Box<dyn std::error::Error>>
                     let parts: Vec<&str> = line.split_whitespace().collect();
                     let n = fans.len();
                     match parts.as_slice() {
+                        ["source", src] if SOURCES.contains(src) => {
+                            source = src.to_string();
+                            smoother.reset();
+                            if let Some(t) = source_value(&temps, &source) {
+                                smoother.update(t, Duration::ZERO);
+                            }
+                        }
                         ["quit"] => {
                             if let Some(c) = &controller {
                                 c.send(Cmd::QuitRestore);
@@ -225,8 +263,8 @@ fn run(cmd_path: &str, out_path: &str) -> Result<(), Box<dyn std::error::Error>>
         last = Instant::now();
         temps.refresh(&smc);
         let hottest = temps.hottest().map(|(k, &t)| (k.clone(), t));
-        match hottest {
-            Some((_, t)) => {
+        match source_value(&temps, &source) {
+            Some(t) => {
                 smoother.update(t, dt);
             }
             None => smoother.reset(),
@@ -277,7 +315,18 @@ fn run(cmd_path: &str, out_path: &str) -> Result<(), Box<dyn std::error::Error>>
             ));
         }
         s.push_str(&format!(
-            "],\"avg\":{},\"sensors\":{},\"hottest\":{},\"hottestKey\":{},\"smoothed\":{},\"curve\":{},\"msg\":{}}}",
+            "],\"source\":{},\"sources\":{{{}}},\"top\":[{}],\"avg\":{},\"sensors\":{},\"hottest\":{},\"hottestKey\":{},\"smoothed\":{},\"curve\":{},\"msg\":{}}}",
+            esc(&source),
+            SOURCES.iter()
+                .filter_map(|s| source_value(&temps, s).map(|v| format!("{}:{}", esc(s), num(v))))
+                .collect::<Vec<_>>().join(","),
+            {
+                let mut v: Vec<(&String, &f32)> = temps.temps.iter().collect();
+                v.sort_by(|a, b| b.1.total_cmp(a.1).then(a.0.cmp(b.0)));
+                v.into_iter().take(12)
+                    .map(|(k, t)| format!("{{\"key\":{},\"t\":{}}}", esc(k), num(*t)))
+                    .collect::<Vec<_>>().join(",")
+            },
             num(temps.avg()),
             temps.sensor_count(),
             hottest.as_ref().map(|h| num(h.1)).unwrap_or_else(|| "null".into()),

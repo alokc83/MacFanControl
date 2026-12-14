@@ -12,7 +12,16 @@ struct FanState: Decodable, Identifiable, Equatable {
     var id: String { name }
 }
 
+struct Sensor: Decodable, Equatable, Identifiable {
+    var key: String
+    var t: Double
+    var id: String { key }
+}
+
 struct AgentState: Decodable, Equatable {
+    var source: String = "cpu"
+    var sources: [String: Double] = [:]
+    var top: [Sensor] = []
     var root: Bool = false
     var model: String = ""
     var fans: [FanState] = []
@@ -42,6 +51,9 @@ final class Agent {
     private var buffer = Data()
     private var lastUpdate = Date.distantPast
     private var watchdog: Timer?
+    private var wasRoot = false
+    private var stopping = false
+    private var needsSync = false
 
     private var agentURL: URL {
         Bundle.main.url(forAuxiliaryExecutable: "macfan-agent")
@@ -53,6 +65,7 @@ final class Agent {
             Task { @MainActor in
                 guard let self else { return }
                 self.connected = Date().timeIntervalSince(self.lastUpdate) < 4
+                self.recoverIfNeeded()
             }
         }
     }
@@ -65,6 +78,14 @@ final class Agent {
         let p = Process()
         p.executableURL = agentURL
         p.arguments = ["--cmd", cmd.path, "--out", out.path]
+        p.terminationHandler = { [weak self] proc in
+            Task { @MainActor in
+                guard let self, !self.stopping, self.process === proc else { return }
+                // Read-only agent died unexpectedly: start a fresh one.
+                try? await Task.sleep(for: .seconds(1))
+                if self.process === proc { self.startReadOnly() }
+            }
+        }
         do {
             try p.run()
             process = p
@@ -106,7 +127,19 @@ final class Agent {
         }
     }
 
+    /// The privileged agent can't be watched as a child process (osascript launches it),
+    /// so a stalled state stream is the signal that it died.
+    private func recoverIfNeeded() {
+        guard wasRoot, !elevating, Date().timeIntervalSince(lastUpdate) > 6 else { return }
+        wasRoot = false
+        lastError = "The control helper stopped responding. MacFanControl switched back to read-only. "
+            + "Fans normally return to automatic on their own; click Enable Control to take control again."
+        startReadOnly()
+    }
+
     func stop() {
+        stopping = true
+        defer { stopping = false }
         send("quit")
         outHandle?.readabilityHandler = nil
         try? cmdHandle?.close()
@@ -118,6 +151,8 @@ final class Agent {
         if let dir { try? FileManager.default.removeItem(at: dir) }
         dir = nil
         connected = false
+        needsSync = true
+        lastUpdate = Date()
         rpmHistory = []
     }
 
@@ -129,6 +164,19 @@ final class Agent {
     }
 
     func setManual(_ which: String, rpm: Double) { send("manual \(which) \(Int(rpm.rounded()))") }
+
+    /// Linked fans move to the same *fraction* of their own min–max range.
+    func setManualLinked(fraction: Double) {
+        let f = Swift.min(1, Swift.max(0, fraction))
+        for (i, fan) in state.fans.enumerated() {
+            setManual("\(i)", rpm: fan.min + f * (fan.max - fan.min))
+        }
+    }
+
+    var source: String {
+        get { UserDefaults.standard.string(forKey: "curveSource") ?? "cpu" }
+        set { UserDefaults.standard.set(newValue, forKey: "curveSource"); send("source \(newValue)") }
+    }
     func setAuto(_ which: String) { send("auto \(which)") }
     func applyCurve(_ points: [CurvePoint]) {
         let spec = points.sorted { $0.temp < $1.temp }
@@ -180,6 +228,13 @@ final class Agent {
             state = s
             lastUpdate = Date()
             connected = true
+            wasRoot = s.root
+            if needsSync {
+                needsSync = false
+                if let saved = UserDefaults.standard.string(forKey: "curveSource"), saved != s.source {
+                    send("source \(saved)")
+                }
+            }
             if s.root { lastError = nil }
             if rpmHistory.count != s.fans.count { rpmHistory = Array(repeating: [], count: s.fans.count) }
             for (i, f) in s.fans.enumerated() {
